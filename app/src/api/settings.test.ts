@@ -96,13 +96,13 @@ describe('settings four pages', () => {
     });
   });
 
-  it('recordKeyExport sends only chain + address — never any key material', async () => {
+  it('records the export phase and operation ID with public wallet metadata', async () => {
     callMock.mockResolvedValue({data: {exported: true, count: 1}});
-    await recordKeyExport('jwt', 'solana', 'SoLaddr');
+    await recordKeyExport('jwt', 'solana', 'SoLaddr', 'operation-1', 'KEY_EXPORT_EVENT_REQUESTED');
     expect(callMock).toHaveBeenCalledWith('/v1/settings/security/key-export', {
       method: 'POST',
       bearer: 'jwt',
-      body: {chain: 'solana', address: 'SoLaddr'},
+      body: {chain: 'solana', address: 'SoLaddr', operation_id: 'operation-1', event: 'KEY_EXPORT_EVENT_REQUESTED'},
     });
   });
 

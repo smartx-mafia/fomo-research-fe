@@ -86,11 +86,13 @@ export function setCurrency(bearer: string, currency: string) {
 
 // ── Security ───────────────────────────────────────────────────────────────
 
-/** 私钥导出记录：三者都是零值时是 `{}`。记录只增不减，没有撤销端点。 */
+/** 客户端完成记录与 Privy 确认记录独立统计。 */
 export type KeyExportRecord = {
   exported?: boolean;
   count?: number;
   last_at?: number | string;
+  provider_count?: number;
+  provider_last_at?: number | string;
 };
 
 export type SecuritySettings = {
@@ -127,17 +129,13 @@ export const setFaceIdExportKey = (bearer: string, enabled: boolean) =>
 export const setFaceIdOpenApp = (bearer: string, enabled: boolean) =>
   postSecuritySwitch('/v1/settings/security/face-id-open-app', bearer, enabled);
 
-/**
- * POST /v1/settings/security/key-export —— 每完成一次 Privy 私钥导出打一次。
- *
- * 请求只有链名与地址，**绝不上传私钥**。地址必须是本人的 Privy 托管钱包
- * （服务端按账户表校验），否则 100123。EVM 大小写不敏感。
- */
-export function recordKeyExport(bearer: string, chain: KeyChain, address: string) {
+// SDK 只报告弹窗退出；导出确认由 Privy webhook 记录。
+export type KeyExportEvent = 'KEY_EXPORT_EVENT_REQUESTED' | 'KEY_EXPORT_EVENT_FAILED' | 'KEY_EXPORT_EVENT_CANCELLED';
+export function recordKeyExport(bearer: string, chain: KeyChain, address: string, operationId: string, event: KeyExportEvent) {
   return call<KeyExportRecord>('/v1/settings/security/key-export', {
     method: 'POST',
     bearer,
-    body: {chain, address},
+    body: {chain, address, operation_id: operationId, event},
   });
 }
 
