@@ -172,6 +172,7 @@ export type PortfolioClosedPosition = {
   avg_buy_price_usd?: string;
   avg_sell_price_usd?: string;
 };
+export type ClosedPositionSort = 'last_trade_desc' | 'realized_pnl_desc';
 export type PortfolioClosedPage = {items: PortfolioClosedPosition[]; next_cursor?: string; history_epoch?: string; completeness?: string};
 
 export function normalizePortfolioClosedPage(value: unknown): PortfolioClosedPage {
@@ -552,14 +553,15 @@ export async function getUserPortfolio(userIdentifier: string, bearer?: string, 
   }
 }
 
-/** 客态 closed 轮次列表：limit 上限 20；条目比主态多 cycle_key / ending_* / valuation_status（此处宽容忽略）。 */
-export async function getUserClosedPositions(userIdentifier: string, cursor = '', bearer?: string, signal?: AbortSignal): Promise<PortfolioClosedPage> {
-  const query = new URLSearchParams({limit: '20'});
+/** 客态 closed 轮次列表：limit 上限 20；按服务端全局排序透传游标。 */
+export async function getUserClosedPositions(userIdentifier: string, cursor = '', bearer?: string, signal?: AbortSignal, sort: ClosedPositionSort = 'last_trade_desc'): Promise<PortfolioClosedPage> {
+  if (!userIdentifier.trim()) throw new Error('A platform user identifier is required.');
+  const query = new URLSearchParams({limit: '20', sort});
   if (cursor) query.set('cursor', cursor);
   const response = await call<unknown>(`/v1/users/${encodeURIComponent(userIdentifier)}/portfolio/closed?${query}`, {
     bearer,
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
-    preserveInt64Fields: ['chain_id', 'opened_entry_id', 'closed_entry_id'],
+    preserveInt64Fields: ['chain_id', 'opened_entry_id', 'closed_entry_id', 'cycle_opened_entry_id'],
   });
   try {
     return normalizePortfolioClosedPage(response.data);

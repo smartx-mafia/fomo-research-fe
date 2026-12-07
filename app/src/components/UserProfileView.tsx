@@ -21,7 +21,7 @@
  * 关注列表等区块的失败只影响自己的区块，不许把整页打 blank。
  */
 
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 
 import {ApiError} from '@/api/envelope';
 import {
@@ -29,6 +29,7 @@ import {
   getUserPortfolioTrades,
 } from '@/api/portfolio';
 import type {
+  ClosedPositionSort,
   PortfolioClosedPosition,
   PortfolioCycleScope,
   PortfolioPosition,
@@ -684,7 +685,25 @@ function CycleActivityButton({position, onOpen}: {position: PortfolioPosition | 
     className="whitespace-nowrap text-accent underline disabled:cursor-not-allowed disabled:opacity-50">查看活动历史</button>;
 }
 
-function ClosedPositions({identifier, jwt, onOpenCycle}: {identifier: string; jwt?: string; onOpenCycle: (scope: PortfolioCycleScope) => void}) {
+type ClosedPositionsProps = {identifier: string; jwt?: string; onOpenCycle: (scope: PortfolioCycleScope) => void};
+function ClosedPositions(props: ClosedPositionsProps) {
+  const [sort, setSort] = useState<ClosedPositionSort>('last_trade_desc');
+  return (
+    <section aria-label="已清仓" className="overflow-hidden rounded-xl border border-border bg-surface">
+      <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <h2 className="text-sm font-semibold">已清仓</h2>
+        <select aria-label="已清仓排序" value={sort} onChange={e => setSort(e.target.value as ClosedPositionSort)} className="rounded border border-border bg-surface px-2 py-1 text-xs">
+          <option value="last_trade_desc">最近交易</option>
+          <option value="realized_pnl_desc">最高收益</option>
+        </select>
+      </header>
+      <ClosedPositionList key={sort} {...props} sort={sort} />
+    </section>
+  );
+}
+
+function ClosedPositionList({identifier, jwt, sort, onOpenCycle}: ClosedPositionsProps & {sort: ClosedPositionSort}) {
+  const active = useRef<AbortController | null>(null);
   const [items, setItems] = useState<PortfolioClosedPosition[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [error, setError] = useState<unknown>();
@@ -693,38 +712,43 @@ function ClosedPositions({identifier, jwt, onOpenCycle}: {identifier: string; jw
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    active.current = controller;
     setItems([]);
     setCursor(undefined);
     setError(undefined);
     setLoading(true);
-    getUserClosedPositions(identifier, '', jwt)
+    getUserClosedPositions(identifier, '', jwt, controller.signal, sort)
       .then((page) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setItems(page.items);
         setCursor(page.next_cursor || undefined);
       })
       .catch((cause) => {
-        if (!cancelled) setError(cause);
+        if (!controller.signal.aborted) setError(cause);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [identifier, jwt, reload]);
+  }, [identifier, jwt, sort, reload]);
 
   const loadMore = async () => {
-    if (!cursor || moreLoading) return;
+    const signal = active.current?.signal;
+    if (!cursor || moreLoading || !signal || signal.aborted) return;
     setMoreLoading(true);
     setError(undefined);
     try {
-      const page = await getUserClosedPositions(identifier, cursor, jwt);
+      const page = await getUserClosedPositions(identifier, cursor, jwt, signal, sort);
+      if (signal.aborted) return;
       setItems((current) => [...current, ...page.items]);
       setCursor(page.next_cursor || undefined);
     } catch (cause) {
-      if (businessCodeOf(cause) === 100103) {
+      if (signal.aborted) return;
+      const code = businessCodeOf(cause);
+      if (code === 430122 || code === 100103) {
         // 历史游标过期：清空 cursor 重拉首屏（portfolio.md §1.2）
         setCursor(undefined);
         setReload((key) => key + 1);
@@ -732,13 +756,12 @@ function ClosedPositions({identifier, jwt, onOpenCycle}: {identifier: string; jw
         setError(cause);
       }
     } finally {
-      setMoreLoading(false);
+      if (!signal.aborted) setMoreLoading(false);
     }
   };
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-surface">
-      <p className="border-b border-border px-4 py-3 text-sm font-semibold">已清仓</p>
+    <>
       {error ? (
         <div className="p-4">
           <ErrorLine
@@ -789,7 +812,7 @@ function ClosedPositions({identifier, jwt, onOpenCycle}: {identifier: string; jw
           </button>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
 

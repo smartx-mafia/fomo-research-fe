@@ -1,6 +1,6 @@
 import {call} from './envelope';
 import {normalizeActivities, type PortfolioActivities} from './portfolio-activities';
-import {normalizePortfolio, normalizePortfolioClosedPage, normalizePortfolioPosition, normalizePortfolioTradePage, PortfolioDataError, type PortfolioCycleScope, type PortfolioPosition, type ProtoTimestamp} from './portfolio';
+import {normalizePortfolio, normalizePortfolioPosition, normalizePortfolioTradePage, PortfolioDataError, type PortfolioCycleScope, type PortfolioPosition, type ProtoTimestamp} from './portfolio';
 
 function path(identifier: string) {
   if (!identifier.trim()) throw new Error('A platform user identifier is required.');
@@ -17,11 +17,7 @@ async function read<T>(url: string, parse: (value: unknown) => T, bearer?: strin
 export function getUserPortfolio(identifier: string, bearer?: string, forceRefresh = false, signal?: AbortSignal) {
   return read(`${path(identifier)}${forceRefresh ? '?force_refresh=true' : ''}`, normalizePortfolio, bearer, signal);
 }
-export function getUserClosedPositions(identifier: string, cursor = '', bearer?: string, signal?: AbortSignal) {
-  const query = new URLSearchParams({limit: '20'});
-  if (cursor) query.set('cursor', cursor);
-  return read(`${path(identifier)}/closed?${query}`, normalizePortfolioClosedPage, bearer, signal);
-}
+export {getUserClosedPositions} from './portfolio';
 export function getUserPortfolioTrades(identifier: string, cursor = '0', bearer?: string, signal?: AbortSignal) {
   if (!/^\d+$/.test(cursor)) throw new Error('Invalid trade cursor.');
   return read(`${path(identifier)}/trades?${new URLSearchParams({before_id: cursor, limit: '50'})}`, normalizePortfolioTradePage, bearer, signal);

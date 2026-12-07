@@ -1,12 +1,12 @@
 'use client';
 
-import {useEffect, useRef} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import useSWRInfinite from 'swr/infinite';
 import {useCycleActivities} from '@/hooks/useCycleActivities';
 import {PortfolioCycleActivityRow} from './PortfolioCycleActivityRow';
 import {getUserClosedPositions} from '@/api/user-portfolio';
 import {ApiError} from '@/api/envelope';
-import {PortfolioDataError, type PortfolioClosedPage, type PortfolioCycleScope} from '@/api/portfolio';
+import {PortfolioDataError, type ClosedPositionSort, type PortfolioClosedPage, type PortfolioCycleScope} from '@/api/portfolio';
 import {TradeRow} from '@/components/PortfolioActivity';
 import {formatDecimalExact, decimalSign, marketValueFromBaseUnits} from '@/lib/exact-decimal';
 import {chainLabel, shortAddr} from '@/lib/format';
@@ -33,19 +33,34 @@ function ReadError({error, retry, reset}: {error: Error; retry: () => void; rese
     <p>{error instanceof ApiError && error.code === 430114 ? 'Invitation access required.' : error.message}</p>
     {error instanceof ApiError || error instanceof PortfolioDataError ? <p className="mt-1 text-xs">{error instanceof ApiError ? `Code ${error.code} · ` : ''}Trace {error.traceID ?? 'unavailable'}</p> : null}
     <button type="button" onClick={retry} className="mt-2 mr-4 underline">Retry</button>
-    <button type="button" onClick={reset} className="mt-2 underline">Reload from newest</button>
+    <button type="button" onClick={reset} className="mt-2 underline">Reload first page</button>
   </div>;
 }
 
 export function ClosedPortfolioPositions({bearer, userIdentifier, historyEpoch, onOpenCycle}: {bearer: string; userIdentifier: string; historyEpoch?: string; onOpenCycle: (scope: PortfolioCycleScope) => void}) {
-  const getKey = (index: number, previous: PortfolioClosedPage | null) => index > 0 && !previous?.next_cursor ? null : ['portfolio-closed-cycles', bearer, index === 0 ? '' : previous!.next_cursor!, userIdentifier, historyEpoch ?? ''] as const;
+  const [sort, setSort] = useState<ClosedPositionSort>('last_trade_desc');
+  const [revision, setRevision] = useState(0);
+  const getKey = (index: number, previous: PortfolioClosedPage | null) => index > 0 && !previous?.next_cursor ? null :
+    ['portfolio-closed-cycles', bearer, index === 0 ? '' : previous!.next_cursor!, userIdentifier, historyEpoch ?? '', sort, revision] as const;
   const {data, error, isLoading, isValidating, size, setSize, mutate} = useSWRInfinite<PortfolioClosedPage, Error, typeof getKey>(getKey,
-    ([, jwt, cursor, identifier]) => protectedRead(jwt, () => getUserClosedPositions(identifier, cursor, jwt)),
+    ([, jwt, cursor, identifier, , order]) => protectedRead(jwt, () => getUserClosedPositions(identifier, cursor, jwt, undefined, order)),
     {persistSize: false, keepPreviousData: false, revalidateOnFocus: true, shouldRetryOnError: false});
   const rows = unique(data?.flatMap((page) => page.items) ?? [], (row) => `${row.asset.chain_id}:${row.asset.kind}:${row.asset.token_address}:${row.cycle_key ?? row.opened_entry_id}`);
-  const reset = () => {void setSize(1).then(() => mutate());};
+  const reset = () => setRevision(value => value + 1);
+  useEffect(() => {
+    if (size > 1 && error instanceof ApiError && error.code === 430122) reset();
+  }, [size, error]);
   return <section aria-label="Closed positions" className="overflow-hidden rounded-lg border border-border bg-surface">
-    <header className="flex items-center justify-between gap-3 border-b border-border p-4"><div><h2 className="font-semibold">Closed positions</h2><p className="mt-1 text-xs text-muted">Each completed holding cycle is listed separately, newest opening first.</p></div><button type="button" disabled={isValidating} onClick={reset} className="text-xs text-accent disabled:opacity-50">Refresh closed</button></header>
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+      <h2 className="font-semibold">Closed positions</h2>
+      <div className="flex items-center gap-3">
+        <select aria-label="Closed position sorting" value={sort} onChange={e => {setSort(e.target.value as ClosedPositionSort); reset();}} className="rounded border border-border bg-surface px-2 py-1 text-xs">
+          <option value="last_trade_desc">Most recent trade</option>
+          <option value="realized_pnl_desc">Highest profit</option>
+        </select>
+        <button type="button" disabled={isValidating} onClick={reset} className="text-xs text-accent disabled:opacity-50">Refresh closed</button>
+      </div>
+    </header>
     {error ? <ReadError error={error} retry={() => void mutate()} reset={reset} /> : null}
     {data?.some((page) => page.completeness && page.completeness !== 'complete') ? <p role="status" className="px-4 py-2 text-xs text-accent">Closed history is incomplete.</p> : null}
     {isLoading ? <p role="status" className="p-6 text-sm text-muted">Loading closed positions…</p> : !error && rows.length === 0 && !data?.some((page) => page.completeness && page.completeness !== 'complete') ? <p className="p-6 text-sm text-muted">No closed holding cycles.</p> : null}

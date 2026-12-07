@@ -34,6 +34,17 @@ it('targets a platform identifier and preserves new-cycle identity and pending s
   expect(data.quantity_completeness).toBe('partial'); expect(data.balance?.d1?.amount_usd).toBeUndefined();
   expect(data.balance?.d1?.curve[0].balance_usd).toBe('100.1');
 });
+it('uses recent closed trades by default and carries the profit sort on every page', async () => {
+  const fetch = respond({items: [], next_cursor: 'p1:opaque+/='});
+  await getUserClosedPositions('user/one');
+  const first = await getUserClosedPositions('user/one', '', undefined, undefined, 'realized_pnl_desc');
+  await getUserClosedPositions('user/one', first.next_cursor, undefined, undefined, 'realized_pnl_desc');
+  const urls = fetch.mock.calls.map(([url]) => new URL(url));
+  expect(urls.map(url => url.pathname)).toEqual(Array(3).fill('/v1/users/user%2Fone/portfolio/closed'));
+  expect(urls.map(url => [url.searchParams.get('sort'), url.searchParams.get('cursor')])).toEqual([
+    ['last_trade_desc', null], ['realized_pnl_desc', null], ['realized_pnl_desc', 'p1:opaque+/='],
+  ]);
+});
 it('keeps closed opaque cursors, cycles with zero ledger ids, and history quality', async () => {
   const fetch = respond({items: [{...position, status: 'closed', closed_entry_id: '0'}], next_cursor: 'next+/=', history_epoch: '3', completeness: 'partial'});
   const page = await getUserClosedPositions('user', 'cursor+/=');

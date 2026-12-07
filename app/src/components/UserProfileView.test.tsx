@@ -7,7 +7,7 @@
  * - 本人视角不显示关注按钮，显示「编辑资料」；
  * - 备注编辑：设置与清除（空串）走同一端点。
  */
-import {cleanup, render, screen, waitFor, within} from '@testing-library/react';
+import {act, cleanup, render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 const {sessionState, getPosition} = vi.hoisted(() => ({sessionState: {anonymous: false}, getPosition: vi.fn()}));
@@ -53,8 +53,9 @@ vi.mock('@/api/portfolio-parts', async load => {
   const {fixtureReader} = await import('@/test/portfolio-parts-fixture');
   return {...actual, getPortfolioPart: fixtureReader((await import('@/api/portfolio')).getUserPortfolio)};
 });
+import {ApiError} from '@/api/envelope';
 import {UserProfileView} from './UserProfileView';
-import {getUserPortfolio, getUserClosedPositions, type PortfolioPosition} from '@/api/portfolio';
+import {getUserPortfolio, getUserClosedPositions, type PortfolioClosedPage, type PortfolioPosition} from '@/api/portfolio';
 
 const profile = {
   identifier: 'target-identifier',
@@ -97,6 +98,48 @@ describe('User profile cycle activity', () => {
     expect(screen.getByRole('heading', {name: 'Holding cycle activity'})).toBeTruthy();
     await userEvent.click(screen.getAllByRole('button', {name: '查看活动历史'})[1]);
     await waitFor(() => expect(getPosition).toHaveBeenLastCalledWith('target-identifier', {chain: 'bsc', asset: '0xasset', cycle_key: 'closed-cycle'}, anonymous ? undefined : 'jwt', expect.any(AbortSignal), {cursor: undefined}));
+  });
+
+  it('starts a new closed list on sort change and discards a late page from the previous sort', async () => {
+    const row = (symbol: string) => ({...testPosition, symbol, closed_entry_id: '1', status: 'closed' as const});
+    let finishOld!: (page: PortfolioClosedPage) => void;
+    const read = vi.mocked(getUserClosedPositions);
+    read.mockImplementation(async (_id, cursor, _jwt, _signal, sort) => {
+      if (sort === 'realized_pnl_desc') return cursor ? {items: [row('SecondProfit')]} : {items: [row('TopProfit')], next_cursor: 'p1:next'};
+      if (cursor) return new Promise(resolve => {finishOld = resolve;});
+      return {items: [row('Latest')], next_cursor: 't2:next'};
+    });
+    setup();
+    const list = within(await screen.findByRole('region', {name: '已清仓'}));
+    await userEvent.click(await list.findByRole('button', {name: '加载更多'}));
+    const oldSignal = read.mock.lastCall?.[3];
+    await userEvent.selectOptions(list.getByRole('combobox'), 'realized_pnl_desc');
+    await list.findByText('TopProfit');
+    expect(oldSignal?.aborted).toBe(true);
+    expect(read).toHaveBeenLastCalledWith('target-identifier', '', 'jwt', expect.any(AbortSignal), 'realized_pnl_desc');
+    await act(async () => finishOld({items: [row('OldPage')]}));
+    expect(list.queryByText('Latest')).toBeNull();
+    expect(list.queryByText('OldPage')).toBeNull();
+    await userEvent.click(list.getByRole('button', {name: '加载更多'}));
+    await list.findByText('SecondProfit');
+    expect(read).toHaveBeenLastCalledWith('target-identifier', 'p1:next', 'jwt', expect.any(AbortSignal), 'realized_pnl_desc');
+    expect(list.getAllByRole('row').slice(1).map(tr => tr.querySelector('td')?.textContent)).toEqual([
+      expect.stringContaining('TopProfit'), expect.stringContaining('SecondProfit'),
+    ]);
+  });
+
+  it('restarts an expired profit page with the selected sort and empty cursor', async () => {
+    const read = vi.mocked(getUserClosedPositions);
+    read.mockResolvedValueOnce({items: []}).mockResolvedValueOnce({items: [], next_cursor: 'expired'})
+      .mockRejectedValueOnce(new ApiError('business', 430122, 'Expired')).mockResolvedValueOnce({items: []});
+    setup();
+    const list = within(await screen.findByRole('region', {name: '已清仓'}));
+    await userEvent.selectOptions(list.getByRole('combobox'), 'realized_pnl_desc');
+    await userEvent.click(await list.findByRole('button', {name: '加载更多'}));
+    await list.findByText('暂无已清仓记录。');
+    expect(read.mock.calls.map(([, cursor, , , sort]) => [cursor, sort])).toEqual([
+      ['', 'last_trade_desc'], ['', 'realized_pnl_desc'], ['expired', 'realized_pnl_desc'], ['', 'realized_pnl_desc'],
+    ]);
   });
 
   it('disables records without a cycle key', async () => {

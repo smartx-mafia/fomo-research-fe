@@ -3,6 +3,7 @@ import React, {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {SWRConfig} from 'swr';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {ApiError} from '@/api/envelope';
 import {normalizePortfolio, type PortfolioTradePage} from '@/api/portfolio';
 const {control} = vi.hoisted(() => ({control: {jwt: 'A', portfolio: vi.fn(), closed: vi.fn(), trades: vi.fn()}}));
 vi.mock('@/api/user-portfolio', () => ({getUserPortfolio: control.portfolio, getUserClosedPositions: control.closed, getUserPortfolioPosition: control.trades}));
@@ -71,6 +72,35 @@ describe('Holding cycle navigation', () => {
     expect(element.textContent).not.toContain('Holding cycle trades');
     expect(element.textContent).not.toContain('CLOSED');
     expect(element.textContent).not.toContain('old-account-trade');
+  });
+  it('loads the first page when switching sorts and recovers an expired profit cursor', async () => {
+    let refreshed = false;
+    control.closed.mockImplementation(async (_id, cursor, _jwt, _signal, sort) => {
+      if (sort === 'last_trade_desc') return {items: [{...closed('1'), symbol: 'Latest'}], next_cursor: 't2:next'};
+      if (cursor) {
+        refreshed = true;
+        throw new ApiError('business', 430122, 'Expired');
+      }
+      return {items: [{...closed('2'), symbol: refreshed ? 'NewProfit' : 'TopProfit'}], next_cursor: refreshed ? undefined : 'p1:next'};
+    });
+    const select = async (order: string) => act(async () => {
+      const dropdown = element.querySelector<HTMLSelectElement>('select[aria-label="Closed position sorting"]')!;
+      dropdown.value = order;
+      dropdown.dispatchEvent(new Event('change', {bubbles: true}));
+    });
+    await render();
+    expect(element.textContent).toContain('Latest');
+    await select('realized_pnl_desc');
+    expect(element.textContent).toContain('TopProfit');
+    expect(element.textContent).not.toContain('Latest');
+    await click('Load more closed');
+    expect(control.closed.mock.calls.some(([, cursor, , , sort]) => cursor === 'p1:next' && sort === 'realized_pnl_desc')).toBe(true);
+    expect(control.closed).toHaveBeenLastCalledWith('A', '', 'A', undefined, 'realized_pnl_desc');
+    expect(element.textContent).toContain('NewProfit');
+    expect(element.textContent).not.toContain('TopProfit');
+    await select('last_trade_desc');
+    expect(control.closed).toHaveBeenLastCalledWith('A', '', 'A', undefined, 'last_trade_desc');
+    expect(element.textContent).toContain('Latest');
   });
   it('paginates closed cycles with the opaque cursor', async () => {
     control.closed.mockImplementation((_jwt, cursor) => Promise.resolve(cursor === '' ? {items: [closed('2')], next_cursor: 'opaque+/='} : {items: [closed('3')]}));
