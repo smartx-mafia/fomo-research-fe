@@ -49,6 +49,9 @@ export default function ProductLayout({ children }: { children: ReactNode }) {
             <Link href="/invite" className="hover:text-foreground">
               Invite
             </Link>
+            <Link href="/push-test" className="whitespace-nowrap hover:text-foreground">
+              推送测试
+            </Link>
             <Link href="/settings" className="hover:text-foreground">
               Settings
             </Link>
