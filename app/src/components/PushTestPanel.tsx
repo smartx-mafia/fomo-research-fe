@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {Bell, Send} from 'lucide-react';
 import {useSession, type SiteSession} from '@/session/storage';
 import {ApiError} from '@/api/envelope';
-import {previewManualPush, sendManualPush, type PushPreview, type PushReceipt} from '@/api/manual-push';
+import {previewManualPush, sendManualPush, type PushPlatform, type PushPreview, type PushReceipt} from '@/api/manual-push';
 
 const groups = [
   [
@@ -32,11 +32,15 @@ const groups = [
   ],
 ] as const;
 
-const statusText: Record<string, string> = {
-  recipient_unavailable: '接收账号不存在或不可用',
-  preferences_off: '接收人已关闭这类推送',
-  no_devices: '该账号没有可接收推送的 Android 设备',
-};
+const platformLabels = {android: 'Android', ios: 'iOS'} as const;
+function statusText(status: string, platform: PushPlatform) {
+  const messages: Record<string, string> = {
+    recipient_unavailable: '接收账号不存在或不可用',
+    preferences_off: '接收人已关闭这类推送',
+    no_devices: '该账号没有可接收推送的 ' + platformLabels[platform] + ' 设备',
+  };
+  return messages[status] ?? '投递状态待核对';
+}
 const panel = 'rounded-xl border border-border bg-surface p-5 sm:p-6';
 function errorText(err: unknown) {
   if (err instanceof ApiError) {
@@ -65,6 +69,7 @@ export function PushTestPanel() {
 
 function TestForm({session}: {session: SiteSession}) {
   const [recipient, setRecipient] = useState('');
+  const [platform, setPlatform] = useState<PushPlatform>('android');
   const [code, setCode] = useState('friend_trade_buy');
   const [revision, refresh] = useState(0);
   const [preview, setPreview] = useState<PushPreview | null>(null);
@@ -91,8 +96,10 @@ function TestForm({session}: {session: SiteSession}) {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const result = await previewManualPush(session.jwt, identifier, code, controller.signal);
-        if (!controller.signal.aborted) setPreview(result);
+        const result = await previewManualPush(session.jwt, identifier, code, platform, controller.signal);
+        if (controller.signal.aborted) return;
+        if (result.platform === platform) setPreview(result);
+        else setError('服务端未确认所选平台，请重新获取预览');
       } catch (err) {
         if (!controller.signal.aborted) setError(errorText(err));
       }
@@ -101,7 +108,7 @@ function TestForm({session}: {session: SiteSession}) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [session.jwt, identifier, code, revision, valid]);
+  }, [session.jwt, identifier, code, platform, revision, valid]);
 
   async function send() {
     if (locked.current || receipt || preview?.status !== 'ready' || !preview.devices) return;
@@ -109,7 +116,7 @@ function TestForm({session}: {session: SiteSession}) {
     setBusy(true);
     setError('');
     try {
-      setReceipt(await sendManualPush(session.jwt, identifier, code, preview.request_id));
+      setReceipt(await sendManualPush(session.jwt, identifier, code, preview.request_id, preview.platform));
     } catch (err) {
       setError(errorText(err));
       if (err instanceof ApiError && err.code === 100401) setPreview(null);
@@ -128,6 +135,20 @@ function TestForm({session}: {session: SiteSession}) {
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-[1.35fr_1fr]">
         <section className={panel}>
+          <label htmlFor="push-platform" className="block font-semibold">接收平台</label>
+          <select
+            id="push-platform"
+            value={platform}
+            disabled={busy}
+            className="mt-2 mb-4 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-accent"
+            onChange={(e) => {
+              clear();
+              setPlatform(e.target.value as PushPlatform);
+            }}
+          >
+            <option value="android">Android</option>
+            <option value="ios">iOS（iPhone）</option>
+          </select>
           <label htmlFor="recipient-id" className="block font-semibold">
             接收用户 ID
           </label>
@@ -148,9 +169,9 @@ function TestForm({session}: {session: SiteSession}) {
           />
           <p aria-live="polite" className="mt-2 min-h-5 text-sm text-muted">
             {preview?.status === 'ready'
-              ? '已匹配 ' + preview.devices + ' 台 Android 设备'
+              ? '已匹配 ' + preview.devices + ' 台 ' + platformLabels[platform] + ' 设备'
               : preview
-                ? statusText[preview.status]
+                ? statusText(preview.status, platform)
                 : identifier && !valid
                   ? '请输入有效的 SmartX 用户 ID'
                   : valid && !error
@@ -212,8 +233,16 @@ function TestForm({session}: {session: SiteSession}) {
                     ' 条，待核对 ' +
                     receipt.unconfirmed +
                     ' 条'
-                  : (statusText[receipt.status] ?? '投递状态待核对')}
+                  : statusText(receipt.status, platform)}
               </p>
+            )}
+            {!!receipt?.message_ids?.length && (
+              <div className="mt-2">
+                <span>供应商消息 ID</span>
+                <ul className="mt-1 space-y-1 break-all font-mono">
+                  {receipt.message_ids.map((id, i) => <li key={i}>{id}</li>)}
+                </ul>
+              </div>
             )}
             {(receipt || error) && (
               <button
@@ -228,7 +257,7 @@ function TestForm({session}: {session: SiteSession}) {
           </div>
         </section>
         <section className={panel}>
-          <h2 className="font-semibold">Android 通知预览</h2>
+          <h2 className="font-semibold">{platformLabels[platform]} 通知预览</h2>
           <div
             className="mt-4 min-h-56 rounded-2xl border border-white/10 p-4 pt-10"
             style={{

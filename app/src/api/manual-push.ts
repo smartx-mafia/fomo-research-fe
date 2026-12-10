@@ -1,6 +1,8 @@
 import {call} from './envelope';
 
+export type PushPlatform = 'android' | 'ios';
 export type PushPreview = {
+  platform: PushPlatform;
   request_id: string;
   devices: number;
   status: string;
@@ -21,13 +23,14 @@ export async function previewManualPush(
   bearer: string,
   recipient: string,
   code: string,
+  platform: PushPlatform,
   signal: AbortSignal,
 ) {
   const reply = await call<PushPreview>('/notification/test/preview', {
     method: 'POST',
     bearer,
     signal,
-    body: {recipient_identifier: recipient, code},
+    body: {recipient_identifier: recipient, code, platform},
   });
   return reply.data;
 }
@@ -36,11 +39,12 @@ export async function sendManualPush(
   recipient: string,
   code: string,
   requestID: string,
+  platform: PushPlatform,
 ) {
   const reply = await call<PushReceipt>('/notification/test/send', {
     method: 'POST',
     bearer,
-    body: {recipient_identifier: recipient, code, request_id: requestID},
+    body: {recipient_identifier: recipient, code, platform, request_id: requestID},
   });
   return reply.data;
 }
