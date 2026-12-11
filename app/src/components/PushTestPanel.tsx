@@ -272,7 +272,7 @@ function TestForm({session}: {session: SiteSession}) {
               </div>
               {preview ? (
                 <div className="flex items-center gap-3">
-                  {preview.actor_avatar_url && (
+                  {preview.platform === 'ios' && preview.actor_avatar_url && (
                     <img
                       src={preview.actor_avatar_url}
                       width={42}
@@ -285,7 +285,7 @@ function TestForm({session}: {session: SiteSession}) {
                     <strong className="block break-words">{preview.title}</strong>
                     <div className="mt-1 text-sm">{preview.body}</div>
                   </div>
-                  {preview.large_icon && (
+                  {preview.platform === 'ios' && preview.large_icon && (
                     <img
                       src={preview.large_icon}
                       width={40}
@@ -296,7 +296,7 @@ function TestForm({session}: {session: SiteSession}) {
                   )}
                 </div>
               ) : (
-                <p className="text-sm">填写接收人后显示所选通知的文案和配图。</p>
+                <p className="text-sm">填写接收人后可预览所选通知。</p>
               )}
             </div>
           </div>
@@ -314,7 +314,10 @@ function TestForm({session}: {session: SiteSession}) {
             </div>
           )}
           <p className="mt-4 text-xs leading-5 text-muted">
-            文案和配图由测试服按当前登录用户与所选模板填充。手机布局以客户端实际显示为准。
+            {platform === 'android'
+              ? 'Android 使用系统默认文字通知，仅展示标题和正文。'
+              : 'iOS 按所选模板展示文案和可用配图。'}
+            手机布局以客户端实际显示为准。
           </p>
         </section>
       </div>
