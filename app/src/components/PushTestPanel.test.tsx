@@ -72,8 +72,10 @@ it('切换到 iOS 后重新匹配，只按苹果预览提交并显示消息 ID',
 
 it.each([
   {label: '好友买入', avatar: 'https://example.org/avatar.png', icon: 'https://example.org/sol.png'},
+  {label: '新增关注', avatar: '', icon: 'https://example.org/follower.png'},
   {label: '订单退款', avatar: '', icon: 'https://example.org/usdc.png'},
-])('$label：同一模板在 Android 只显示文字，在 iOS 显示可用配图', async ({label, avatar, icon}) => {
+  {label: '好友观点', avatar: 'https://example.org/avatar.png', icon: ''},
+])('$label：两端显示同一张可用右图，左侧人物头像仅用于 iOS', async ({label, avatar, icon}) => {
   api.preview.mockImplementation(async (_jwt, _recipient, _code, platform) => ({
     platform, status: 'ready', devices: 1, fields: [], request_id: platform + '-preview',
     title: label + '通知', body: '样例正文', actor_avatar_url: avatar, large_icon: icon,
@@ -84,11 +86,11 @@ it.each([
   await screen.findByText(label + '通知');
   expect(screen.getByText('样例正文')).toBeTruthy();
   expect(screen.queryByAltText('人物头像')).toBeNull();
-  expect(screen.queryByAltText('通知配图')).toBeNull();
+  expect(screen.queryByAltText('通知配图')?.getAttribute('src')).toBe(icon || undefined);
 
   fireEvent.change(screen.getByLabelText('接收平台'), {target: {value: 'ios'}});
   await screen.findByText('已匹配 1 台 iOS 设备');
-  expect(screen.getByAltText('通知配图').getAttribute('src')).toBe(icon);
+  expect(screen.queryByAltText('通知配图')?.getAttribute('src')).toBe(icon || undefined);
   expect(screen.queryByAltText('人物头像')?.getAttribute('src') ?? '').toBe(avatar);
   expect(api.send).not.toHaveBeenCalled();
 });

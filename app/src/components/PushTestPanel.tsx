@@ -285,7 +285,7 @@ function TestForm({session}: {session: SiteSession}) {
                     <strong className="block break-words">{preview.title}</strong>
                     <div className="mt-1 text-sm">{preview.body}</div>
                   </div>
-                  {preview.platform === 'ios' && preview.large_icon && (
+                  {preview.large_icon && (
                     <img
                       src={preview.large_icon}
                       width={40}
@@ -315,7 +315,7 @@ function TestForm({session}: {session: SiteSession}) {
           )}
           <p className="mt-4 text-xs leading-5 text-muted">
             {platform === 'android'
-              ? 'Android 使用系统默认文字通知，仅展示标题和正文。'
+              ? 'Android 使用系统默认通知布局，有配图时显示在右侧。'
               : 'iOS 按所选模板展示文案和可用配图。'}
             手机布局以客户端实际显示为准。
           </p>
